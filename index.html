@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Флаппи для Алины 🌸</title>
+<style>
+  :root{
+    --sky-top:#FFE1EC;
+    --sky-bottom:#FFF3D6;
+    --pink:#FF8FB1;
+    --pink-dark:#E8618C;
+    --cream:#FFF8EE;
+    --leaf:#8FD19E;
+    --leaf-dark:#5FAE73;
+    --text-dark:#5A3E4D;
+    --gold:#FFC857;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0;padding:0;height:100%;
+    font-family:'Trebuchet MS','Segoe UI',sans-serif;
+    background:linear-gradient(180deg,#FFD6E8,#FFEFD5);
+    display:flex;align-items:center;justify-content:center;
+    overflow:hidden;
+    touch-action:manipulation;
+    -webkit-user-select:none;user-select:none;
+  }
+  #wrap{
+    position:relative;
+    width:420px;
+    max-width:100vw;
+    height:640px;
+    max-height:100vh;
+    border-radius:22px;
+    overflow:hidden;
+    box-shadow:0 20px 50px rgba(232,97,140,0.35), 0 0 0 8px #fff, 0 0 0 12px var(--pink);
+  }
+  canvas{
+    display:block;
+    width:100%;
+    height:100%;
+    background:linear-gradient(180deg,var(--sky-top) 0%, var(--sky-bottom) 100%);
+  }
+  #ui{
+    position:absolute;inset:0;
+    pointer-events:none;
+    display:flex;flex-direction:column;
+    align-items:center;
+  }
+  #title{
+    margin-top:14px;
+    font-size:22px;
+    font-weight:800;
+    color:var(--pink-dark);
+    text-shadow:0 2px 0 #fff, 0 3px 6px rgba(0,0,0,0.08);
+    letter-spacing:0.5px;
+  }
+  #score{
+    margin-top:4px;
+    font-size:38px;
+    font-weight:900;
+    color:#fff;
+    text-shadow: 0 2px 0 var(--pink-dark), 0 4px 10px rgba(0,0,0,0.15);
+  }
+  #compliment{
+    position:absolute;
+    top:120px;
+    left:50%;
+    transform:translateX(-50%) scale(0.85);
+    background:#fff;
+    color:var(--pink-dark);
+    font-weight:800;
+    font-size:16px;
+    padding:10px 18px;
+    border-radius:16px;
+    box-shadow:0 8px 20px rgba(232,97,140,0.3);
+    border:2px solid var(--pink);
+    max-width:80%;
+    text-align:center;
+    opacity:0;
+    transition:opacity 0.25s ease, transform 0.25s ease;
+    white-space:nowrap;
+  }
+  #compliment.show{
+    opacity:1;
+    transform:translateX(-50%) scale(1);
+  }
+  #overlay{
+    position:absolute;inset:0;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:rgba(255,235,244,0.92);
+    text-align:center;
+    padding:24px;
+    pointer-events:auto;
+  }
+  #overlay h1{
+    color:var(--pink-dark);
+    font-size:30px;margin:0 0 6px;
+  }
+  #overlay p{
+    color:var(--text-dark);
+    font-size:15px;margin:4px 0 18px;
+    max-width:280px;
+  }
+  #startBtn{
+    background:linear-gradient(180deg,#FFB3CB,var(--pink-dark));
+    color:#fff;
+    border:none;
+    padding:14px 34px;
+    font-size:18px;
+    font-weight:800;
+    border-radius:30px;
+    box-shadow:0 6px 0 #C6446B, 0 10px 20px rgba(232,97,140,0.4);
+    cursor:pointer;
+    letter-spacing:0.5px;
+  }
+  #startBtn:active{
+    transform:translateY(4px);
+    box-shadow:0 2px 0 #C6446B, 0 4px 10px rgba(232,97,140,0.4);
+  }
+  #bestScore{
+    margin-top:10px;
+    font-size:13px;
+    color:var(--pink-dark);
+    font-weight:700;
+  }
+  #hint{
+    position:absolute;
+    bottom:18px;
+    left:50%;
+    transform:translateX(-50%);
+    font-size:12px;
+    color:var(--pink-dark);
+    font-weight:700;
+    opacity:0.8;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+  <div id="ui">
+    <div id="title">Флаппи для Алины 🌸</div>
+    <div id="score">0</div>
+  </div>
+  <div id="compliment"></div>
+  <div id="overlay">
+    <h1>Флаппи для Алины 🌸</h1>
+    <p>Лети между цветочными колоннами! За каждую пройденную колонну — комплимент специально для Алины 💕</p>
+    <button id="startBtn">Играть</button>
+    <div id="bestScore"></div>
+  </div>
+  <div id="hint">Тап / клик / пробел — взлёт</div>
+</div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = 420, H = 640;
+  canvas.width = W; canvas.height = H;
+
+  const scoreEl = document.getElementById('score');
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const bestScoreEl = document.getElementById('bestScore');
+  const complimentEl = document.getElementById('compliment');
+  const titleEl = document.getElementById('title');
+
+  const compliments = [
+    "Алина, твоя улыбка ярче солнца! ☀️",
+    "Алина сегодня особенно прекрасна! 🌸",
+    "Ты делаешь этот мир добрее, Алина 💗",
+    "Алина — самая милая на свете! 🐣",
+    "Глаза Алины сияют как звёзды ✨",
+    "Алина, ты невероятно талантлива! 🎨",
+    "Рядом с Алиной всегда легко и тепло 🌼",
+    "Алина умеет находить радость в мелочах 🌷",
+    "Твоя доброта, Алина, вдохновляет 💫",
+    "Алина — настоящее солнышко! 🌞",
+    "С Алиной любой день становится лучше 🍯",
+    "Алина, у тебя самый очаровательный смех 😊",
+    "Ты особенная, Алина, и это факт! 🦋",
+    "Алина заботливая и чуткая — редкость 🌺",
+    "Алина, твоя энергия заряжает всех вокруг ⚡",
+    "Каждый комплимент слишком мал для Алины 💝",
+    "Алина — воплощение изящества 🕊️",
+    "Ты, Алина, зажигаешь свет в любой комнате 💡",
+    "Алина, ты сильная и вдохновляющая 🌟",
+    "Мир становится краше, когда рядом Алина 🌈"
+  ];
+  let usedCompliments = [];
+
+  function nextCompliment(){
+    if(usedCompliments.length >= compliments.length) usedCompliments = [];
+    let pool = compliments.filter(c => !usedCompliments.includes(c));
+    let pick = pool[Math.floor(Math.random()*pool.length)];
+    usedCompliments.push(pick);
+    return pick;
+  }
+
+  let complimentTimer = null;
+  function showCompliment(text){
+    complimentEl.textContent = text;
+    complimentEl.classList.add('show');
+    if(complimentTimer) clearTimeout(complimentTimer);
+    complimentTimer = setTimeout(()=>{
+      complimentEl.classList.remove('show');
+    }, 1600);
+  }
+
+  // Game constants
+  const GRAVITY = 1400; // px/s^2
+  const FLAP_V = -420; // px/s
+  const PIPE_W = 64;
+  const GAP = 168;
+  const PIPE_SPEED = 150; // px/s
+  const PIPE_INTERVAL = 1.5; // seconds
+
+  let bird, pipes, score, best, running, gameOver, lastTime, spawnTimer, groundOffset;
+  let clouds = [];
+
+  best = parseInt(localStorage.getItem('flappyAlinaBest') || '0', 10);
+  bestScoreEl.textContent = best > 0 ? `Рекорд: ${best}` : '';
+
+  function resetGame(){
+    bird = { x: 110, y: H/2, r: 16, vy: 0, rot: 0 };
+    pipes = [];
+    score = 0;
+    scoreEl.textContent = '0';
+    running = false;
+    gameOver = false;
+    spawnTimer = 0;
+    groundOffset = 0;
+    complimentEl.classList.remove('show');
+  }
+
+  function initClouds(){
+    clouds = [];
+    for(let i=0;i<5;i++){
+      clouds.push({
+        x: Math.random()*W,
+        y: 40 + Math.random()*160,
+        s: 0.5 + Math.random()*0.9,
+        speed: 10 + Math.random()*15
+      });
+    }
+  }
+
+  function spawnPipe(){
+    const margin = 60;
+    const centerY = margin + Math.random()*(H - 200 - margin*2) + 100;
+    pipes.push({
+      x: W + PIPE_W,
+      topH: centerY - GAP/2,
+      passed: false
+    });
+  }
+
+  function flap(){
+    if(gameOver) return;
+    if(!running){
+      startGame();
+    }
+    bird.vy = FLAP_V;
+  }
+
+  function startGame(){
+    resetGame();
+    running = true;
+    overlay.style.display = 'none';
+    initClouds();
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function endGame(){
+    running = false;
+    gameOver = true;
+    if(score > best){
+      best = score;
+      localStorage.setItem('flappyAlinaBest', String(best));
+    }
+    bestScoreEl.textContent = `Рекорд: ${best}`;
+    document.querySelector('#overlay h1').textContent = 'Ой! 💥';
+    document.querySelector('#overlay p').textContent = `Счёт: ${score}. Но помни — Алина всё равно самая лучшая! Попробуй ещё раз 🌸`;
+    startBtn.textContent = 'Играть снова';
+    overlay.style.display = 'flex';
+  }
+
+  function update(dt){
+    // bird physics
+    bird.vy += GRAVITY * dt;
+    bird.y += bird.vy * dt;
+    bird.rot = Math.max(-0.5, Math.min(1.1, bird.vy / 500));
+
+    // ground / ceiling collision
+    if(bird.y + bird.r > H - 40){
+      bird.y = H - 40 - bird.r;
+      endGame();
+    }
+    if(bird.y - bird.r < 0){
+      bird.y = bird.r;
+      bird.vy = 0;
+    }
+
+    // spawn pipes
+    spawnTimer += dt;
+    if(spawnTimer >= PIPE_INTERVAL){
+      spawnTimer = 0;
+      spawnPipe();
+    }
+
+    // move pipes
+    for(let i=pipes.length-1;i>=0;i--){
+      const p = pipes[i];
+      p.x -= PIPE_SPEED * dt;
+
+      // collision
+      const bx = bird.x, by = bird.y, br = bird.r - 3;
+      const withinX = bx + br > p.x && bx - br < p.x + PIPE_W;
+      if(withinX){
+        const inTopGap = by - br < p.topH;
+        const inBottomGap = by + br > p.topH + GAP;
+        if(inTopGap || inBottomGap){
+          endGame();
+        }
+      }
+
+      // score
+      if(!p.passed && p.x + PIPE_W < bird.x){
+        p.passed = true;
+        score++;
+        scoreEl.textContent = String(score);
+        showCompliment(nextCompliment());
+      }
+
+      if(p.x + PIPE_W < -10){
+        pipes.splice(i,1);
+      }
+    }
+
+    // clouds
+    for(const c of clouds){
+      c.x -= c.speed * dt;
+      if(c.x < -60) { c.x = W + 60; c.y = 40 + Math.random()*160; }
+    }
+
+    groundOffset -= PIPE_SPEED * dt;
+    if(groundOffset < -40) groundOffset += 40;
+  }
+
+  function roundRect(x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+  }
+
+  function drawCloud(x,y,s){
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(s,s);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.arc(0,0,18,0,Math.PI*2);
+    ctx.arc(18,-6,14,0,Math.PI*2);
+    ctx.arc(-18,-4,13,0,Math.PI*2);
+    ctx.arc(8,8,15,0,Math.PI*2);
+    ctx.arc(-10,8,13,0,Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPipe(p){
+    const bodyColor = getComputedStyle(document.documentElement).getPropertyValue('--leaf').trim();
+    const darkColor = getComputedStyle(document.documentElement).getPropertyValue('--leaf-dark').trim();
+
+    // top pipe (flower stalk)
+    ctx.fillStyle = bodyColor;
+    roundRect(p.x, 0, PIPE_W, p.topH, 14);
+    ctx.fill();
+    ctx.strokeStyle = darkColor;
+    ctx.lineWidth = 3;
+    roundRect(p.x, 0, PIPE_W, p.topH, 14);
+    ctx.stroke();
+    // cap
+    ctx.fillStyle = darkColor;
+    roundRect(p.x-6, p.topH-22, PIPE_W+12, 22, 10);
+    ctx.fill();
+    // flower on top pipe end
+    drawFlower(p.x + PIPE_W/2, p.topH - 30);
+
+    // bottom pipe
+    const bottomY = p.topH + GAP;
+    const bottomH = H - 40 - bottomY;
+    ctx.fillStyle = bodyColor;
+    roundRect(p.x, bottomY, PIPE_W, bottomH, 14);
+    ctx.fill();
+    ctx.strokeStyle = darkColor;
+    roundRect(p.x, bottomY, PIPE_W, bottomH, 14);
+    ctx.stroke();
+    ctx.fillStyle = darkColor;
+    roundRect(p.x-6, bottomY, PIPE_W+12, 22, 10);
+    ctx.fill();
+    drawFlower(p.x + PIPE_W/2, bottomY + 30);
+  }
+
+  function drawFlower(x,y){
+    ctx.save();
+    ctx.translate(x,y);
+    const petalColors = ['#FF8FB1','#FFC857','#FFB3CB'];
+    const color = petalColors[Math.floor((x+y)) % petalColors.length];
+    ctx.fillStyle = color;
+    for(let i=0;i<5;i++){
+      ctx.save();
+      ctx.rotate((Math.PI*2/5)*i);
+      ctx.beginPath();
+      ctx.ellipse(0,-8,5,8,0,0,Math.PI*2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#FFF3D6';
+    ctx.beginPath();
+    ctx.arc(0,0,5,0,Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBird(){
+    ctx.save();
+    ctx.translate(bird.x, bird.y);
+    ctx.rotate(bird.rot * 0.5);
+
+    // wing (behind)
+    const flap = Math.sin(performance.now()/90) * 8;
+    ctx.fillStyle = '#FFC857';
+    ctx.beginPath();
+    ctx.ellipse(-6, 4+flap*0.3, 9, 6, -0.3, 0, Math.PI*2);
+    ctx.fill();
+
+    // body
+    ctx.fillStyle = '#FF8FB1';
+    ctx.beginPath();
+    ctx.arc(0,0,bird.r,0,Math.PI*2);
+    ctx.fill();
+
+    // belly
+    ctx.fillStyle = '#FFF3D6';
+    ctx.beginPath();
+    ctx.ellipse(2,4,9,7,0,0,Math.PI*2);
+    ctx.fill();
+
+    // cheek
+    ctx.fillStyle = 'rgba(255,150,180,0.6)';
+    ctx.beginPath();
+    ctx.arc(-4,3,3,0,Math.PI*2);
+    ctx.fill();
+
+    // eye
+    ctx.fillStyle = '#5A3E4D';
+    ctx.beginPath();
+    ctx.arc(6,-4,2.4,0,Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(6.8,-4.8,0.9,0,Math.PI*2);
+    ctx.fill();
+
+    // beak
+    ctx.fillStyle = '#FFC857';
+    ctx.beginPath();
+    ctx.moveTo(bird.r-2,-1);
+    ctx.lineTo(bird.r+8,1);
+    ctx.lineTo(bird.r-2,4);
+    ctx.closePath();
+    ctx.fill();
+
+    // little bow on head
+    ctx.fillStyle = '#E8618C';
+    ctx.beginPath();
+    ctx.moveTo(-2,-bird.r+2);
+    ctx.lineTo(-8,-bird.r-4);
+    ctx.lineTo(-2,-bird.r-1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-2,-bird.r+2);
+    ctx.lineTo(4,-bird.r-4);
+    ctx.lineTo(-2,-bird.r-1);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawGround(){
+    ctx.fillStyle = '#FFD9A0';
+    ctx.fillRect(0, H-40, W, 40);
+    ctx.fillStyle = '#8FD19E';
+    ctx.fillRect(0, H-44, W, 8);
+    ctx.fillStyle = '#5FAE73';
+    for(let x = groundOffset - 40; x < W; x += 40){
+      ctx.beginPath();
+      ctx.moveTo(x, H-40);
+      ctx.lineTo(x+20, H-46);
+      ctx.lineTo(x+40, H-40);
+      ctx.fill();
+    }
+  }
+
+  function drawSun(){
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,200,87,0.9)';
+    ctx.beginPath();
+    ctx.arc(360, 60, 34, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.beginPath();
+    ctx.arc(350, 50, 10, 0, Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function render(){
+    ctx.clearRect(0,0,W,H);
+    drawSun();
+    for(const c of clouds) drawCloud(c.x, c.y, c.s);
+    for(const p of pipes) drawPipe(p);
+    drawGround();
+    drawBird();
+  }
+
+  function loop(now){
+    if(!running) return;
+    let dt = (now - lastTime)/1000;
+    dt = Math.min(dt, 0.033);
+    lastTime = now;
+    update(dt);
+    render();
+    if(running) requestAnimationFrame(loop);
+  }
+
+  // idle preview animation before start
+  function idleRender(){
+    if(running) return;
+    if(!gameOver){
+      render();
+    }
+    requestAnimationFrame(idleRender);
+  }
+
+  resetGame();
+  initClouds();
+  render();
+  requestAnimationFrame(idleRender);
+
+  startBtn.addEventListener('click', (e)=>{
+    e.stopPropagation();
+    startGame();
+  });
+
+  window.addEventListener('keydown', (e)=>{
+    if(e.code === 'Space'){
+      e.preventDefault();
+      flap();
+    }
+  });
+  canvas.addEventListener('mousedown', flap);
+  canvas.addEventListener('touchstart', (e)=>{ e.preventDefault(); flap(); }, {passive:false});
+
+})();
+</script>
+</body>
+</html>
