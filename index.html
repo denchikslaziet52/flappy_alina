@@ -134,7 +134,94 @@
     font-weight:700;
     opacity:0.8;
   }
+
+  #jumpscare{
+    position:absolute;
+    inset:0;
+    z-index:50;
+    background:#000;
+    display:none;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+  }
+  #jumpscare.active{
+    display:flex;
+    animation:screenShake 0.05s linear infinite;
+  }
+  #scareCanvas{
+    width:100%;
+    height:100%;
+    display:block;
+  }
+  #scareFlash{
+    position:absolute;
+    inset:0;
+    background:#fff;
+    opacity:0;
+    pointer-events:none;
+    mix-blend-mode:screen;
+  }
+  #jumpscare.flash #scareFlash{
+    animation:flashPulse 0.6s steps(2) forwards;
+  }
+  @keyframes flashPulse{
+    0%{opacity:0.9;}
+    15%{opacity:0;}
+    30%{opacity:0.6;}
+    45%{opacity:0;}
+    60%{opacity:0.3;}
+    100%{opacity:0;}
+  }
+  #glitchBars{
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+    background:repeating-linear-gradient(0deg, rgba(255,0,0,0.08) 0px, rgba(255,0,0,0.08) 2px, transparent 2px, transparent 4px);
+    opacity:0;
+  }
+  #jumpscare.active #glitchBars{
+    opacity:1;
+    animation:glitchShift 0.1s steps(1) infinite;
+  }
+  @keyframes glitchShift{
+    0%{transform:translateX(0);}
+    50%{transform:translateX(-4px);}
+    100%{transform:translateX(3px);}
+  }
+  @keyframes screenShake{
+    0%{transform:translate(0,0);}
+    25%{transform:translate(-8px,5px);}
+    50%{transform:translate(7px,-7px);}
+    75%{transform:translate(-5px,-4px);}
+    100%{transform:translate(4px,6px);}
+  }
+  #gotcha{
+    position:absolute;
+    inset:0;
+    z-index:51;
+    display:none;
+    align-items:center;
+    justify-content:center;
+    flex-direction:column;
+    background:rgba(255,235,244,0.97);
+    text-align:center;
+    padding:24px;
+  }
+  #gotcha.show{ display:flex; }
+  #gotcha h2{
+    color:var(--pink-dark);
+    font-size:26px;
+    margin:0 0 8px;
+  }
+  #gotcha p{
+    color:var(--text-dark);
+    font-size:15px;
+    margin:0;
+    max-width:260px;
+  }
 </style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 <body>
 <div id="wrap">
@@ -151,6 +238,17 @@
     <div id="bestScore"></div>
   </div>
   <div id="hint">Тап / клик / пробел — взлёт</div>
+
+  <div id="jumpscare">
+    <canvas id="scareCanvas"></canvas>
+    <div id="glitchBars"></div>
+    <div id="scareFlash"></div>
+  </div>
+
+  <div id="gotcha">
+    <h2>Испугалась? 😂</h2>
+    <p>Это просто шутка! Алина, ты справилась — игра продолжается 🌸</p>
+  </div>
 </div>
 
 <script>
@@ -219,6 +317,238 @@
 
   let bird, pipes, score, best, running, gameOver, lastTime, spawnTimer, groundOffset;
   let clouds = [];
+  let scareTriggered = false;
+  const SCARE_AT = 10;
+
+  const jumpscareEl = document.getElementById('jumpscare');
+  const gotchaEl = document.getElementById('gotcha');
+  const scareCanvas = document.getElementById('scareCanvas');
+
+  let audioCtx = null;
+  function playScareSound(){
+    try{
+      if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const ctxA = audioCtx;
+      const now = ctxA.currentTime;
+
+      // low sub-bass hit
+      const sub = ctxA.createOscillator();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(90, now);
+      sub.frequency.exponentialRampToValueAtTime(30, now + 0.6);
+      const subGain = ctxA.createGain();
+      subGain.gain.setValueAtTime(1.0, now);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+      sub.connect(subGain).connect(ctxA.destination);
+      sub.start(now); sub.stop(now + 0.7);
+
+      // harsh noise burst
+      const bufferSize = ctxA.sampleRate * 0.6;
+      const buffer = ctxA.createBuffer(1, bufferSize, ctxA.sampleRate);
+      const data = buffer.getChannelData(0);
+      for(let i=0;i<bufferSize;i++){
+        data[i] = (Math.random()*2-1) * Math.pow(1 - i/bufferSize, 1.2);
+      }
+      const noise = ctxA.createBufferSource();
+      noise.buffer = buffer;
+      const noiseFilter = ctxA.createBiquadFilter();
+      noiseFilter.type = 'bandpass';
+      noiseFilter.frequency.value = 1800;
+      const noiseGain = ctxA.createGain();
+      noiseGain.gain.setValueAtTime(1.0, now);
+      noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.55);
+      noise.connect(noiseFilter).connect(noiseGain).connect(ctxA.destination);
+      noise.start(now);
+
+      // screeching sweep (distorted)
+      const osc = ctxA.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(2000, now);
+      osc.frequency.exponentialRampToValueAtTime(120, now + 0.5);
+      const distortion = ctxA.createWaveShaper();
+      const curve = new Float32Array(44100);
+      for(let i=0;i<44100;i++){
+        const x = i*2/44100 - 1;
+        curve[i] = Math.tanh(x*6);
+      }
+      distortion.curve = curve;
+      const oscGain = ctxA.createGain();
+      oscGain.gain.setValueAtTime(0.5, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      osc.connect(distortion).connect(oscGain).connect(ctxA.destination);
+      osc.start(now); osc.stop(now + 0.55);
+    }catch(e){ /* audio not available, ignore */ }
+  }
+
+  // ---- 3D scare scene (Three.js) ----
+  let scareThree = null;
+  function buildScareScene(){
+    if(scareThree || typeof THREE === 'undefined') return scareThree;
+    const renderer = new THREE.WebGLRenderer({ canvas: scareCanvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);
+    scene.fog = new THREE.FogExp2(0x000000, 0.15);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    camera.position.set(0, 0, 9);
+
+    // grotesque head: displaced icosphere
+    const geo = new THREE.IcosahedronGeometry(1.15, 5);
+    const posAttr = geo.attributes.position;
+    const v = new THREE.Vector3();
+    for(let i=0;i<posAttr.count;i++){
+      v.fromBufferAttribute(posAttr, i);
+      const n = v.clone().normalize();
+      const bump = Math.sin(n.x*9 + n.y*5)*0.05 + Math.sin(n.y*13 + n.z*7)*0.04 + (Math.random()-0.5)*0.035;
+      v.addScaledVector(n, bump);
+      posAttr.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.computeVertexNormals();
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: 0x6b2f2f,
+      roughness: 0.75,
+      metalness: 0.05,
+      flatShading: false
+    });
+    const head = new THREE.Mesh(geo, skinMat);
+    head.scale.set(1, 1.15, 0.92);
+    scene.add(head);
+
+    // eye sockets (dark)
+    const socketGeo = new THREE.SphereGeometry(0.24, 16, 16);
+    const socketMat = new THREE.MeshStandardMaterial({ color: 0x120404, roughness: 1 });
+    const socketL = new THREE.Mesh(socketGeo, socketMat);
+    socketL.position.set(-0.42, 0.22, 0.92);
+    const socketR = socketL.clone();
+    socketR.position.x = 0.42;
+    scene.add(socketL, socketR);
+
+    // glowing eyes
+    const eyeGeo = new THREE.SphereGeometry(0.13, 16, 16);
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff1010, emissive: 0xff1010, emissiveIntensity: 3 });
+    const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+    eyeL.position.set(-0.42, 0.22, 1.08);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.42;
+    scene.add(eyeL, eyeR);
+
+    const eyeLightL = new THREE.PointLight(0xff2222, 3, 3);
+    eyeLightL.position.copy(eyeL.position);
+    const eyeLightR = eyeLightL.clone();
+    eyeLightR.position.copy(eyeR.position);
+    scene.add(eyeLightL, eyeLightR);
+
+    // mouth
+    const mouthGroup = new THREE.Group();
+    const mouthGeo = new THREE.SphereGeometry(0.5, 20, 20, 0, Math.PI*2, 0, Math.PI*0.55);
+    const mouthMat = new THREE.MeshStandardMaterial({ color: 0x1a0303, roughness: 1, side: THREE.DoubleSide });
+    const mouth = new THREE.Mesh(mouthGeo, mouthMat);
+    mouth.rotation.x = Math.PI;
+    mouth.position.set(0, -0.42, 0.85);
+    mouth.scale.set(1, 0.55, 0.6);
+    mouthGroup.add(mouth);
+
+    const toothGeo = new THREE.ConeGeometry(0.05, 0.16, 6);
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0xf2ece0, roughness: 0.4 });
+    for(let i=0;i<7;i++){
+      const t = (i/6 - 0.5) * 0.62;
+      const topTooth = new THREE.Mesh(toothGeo, toothMat);
+      topTooth.position.set(t, -0.2, 1.02 - Math.abs(t)*0.15);
+      topTooth.rotation.z = Math.PI;
+      mouthGroup.add(topTooth);
+      const botTooth = new THREE.Mesh(toothGeo, toothMat);
+      botTooth.position.set(t, -0.58, 0.98 - Math.abs(t)*0.15);
+      mouthGroup.add(botTooth);
+    }
+    scene.add(mouthGroup);
+
+    // lighting
+    const ambient = new THREE.AmbientLight(0x220000, 0.6);
+    scene.add(ambient);
+    const key = new THREE.PointLight(0xff4444, 2.2, 12);
+    key.position.set(2, 3, 4);
+    scene.add(key);
+    const rim = new THREE.PointLight(0x4444ff, 1.2, 12);
+    rim.position.set(-3, -2, -3);
+    scene.add(rim);
+
+    scareThree = { renderer, scene, camera, head, mouthGroup, key, eyeLightL, eyeLightR, startTime: 0 };
+    return scareThree;
+  }
+
+  function resizeScareRenderer(){
+    if(!scareThree) return;
+    const w = jumpscareEl.clientWidth || W;
+    const h = jumpscareEl.clientHeight || H;
+    scareThree.renderer.setSize(w, h, false);
+    scareThree.camera.aspect = w / h;
+    scareThree.camera.updateProjectionMatrix();
+  }
+
+  let scareRAF = null;
+  function animateScare(duration){
+    const s = buildScareScene();
+    if(!s){ return; } // three.js failed to load, sound + flash still play
+    resizeScareRenderer();
+    s.startTime = performance.now();
+    function frame(now){
+      const t = (now - s.startTime) / duration; // 0..1
+      const clampT = Math.min(t, 1);
+
+      // dolly zoom: fast rush toward camera with ease-out
+      const ease = 1 - Math.pow(1 - clampT, 3);
+      s.camera.position.z = 9 - ease * 7.6;
+
+      // jitter / shake
+      const shake = (1 - clampT) * 0.18;
+      s.head.position.x = (Math.random()-0.5) * shake;
+      s.head.position.y = (Math.random()-0.5) * shake;
+      s.head.rotation.z = Math.sin(now/40) * 0.05 * (1-clampT*0.5);
+      s.head.rotation.y = Math.sin(now/70) * 0.15;
+
+      // jaw drop
+      const jaw = Math.min(1, clampT * 1.8);
+      s.mouthGroup.scale.y = 1 + jaw * 0.9;
+      s.mouthGroup.position.y = -jaw * 0.15;
+
+      // flickering red light
+      s.key.intensity = 1.6 + Math.random()*1.8;
+      s.eyeLightL.intensity = 2 + Math.random()*2.5;
+      s.eyeLightR.intensity = 2 + Math.random()*2.5;
+
+      s.renderer.render(s.scene, s.camera);
+
+      if(t < 1){
+        scareRAF = requestAnimationFrame(frame);
+      }
+    }
+    scareRAF = requestAnimationFrame(frame);
+  }
+
+  function triggerJumpscare(){
+    running = false; // pause physics/loop
+    playScareSound();
+    jumpscareEl.classList.add('active', 'flash');
+    animateScare(900);
+
+    setTimeout(()=>{
+      jumpscareEl.classList.remove('active', 'flash');
+      if(scareRAF) cancelAnimationFrame(scareRAF);
+      gotchaEl.classList.add('show');
+    }, 950);
+
+    setTimeout(()=>{
+      gotchaEl.classList.remove('show');
+      if(!gameOver){
+        running = true;
+        lastTime = performance.now();
+        requestAnimationFrame(loop);
+      }
+    }, 2700);
+  }
+
+  window.addEventListener('resize', resizeScareRenderer);
 
   best = parseInt(localStorage.getItem('flappyAlinaBest') || '0', 10);
   bestScoreEl.textContent = best > 0 ? `Рекорд: ${best}` : '';
@@ -233,6 +563,10 @@
     spawnTimer = 0;
     groundOffset = 0;
     complimentEl.classList.remove('show');
+    scareTriggered = false;
+    jumpscareEl.classList.remove('active','flash');
+    gotchaEl.classList.remove('show');
+    if(scareRAF){ cancelAnimationFrame(scareRAF); scareRAF = null; }
   }
 
   function initClouds(){
@@ -332,6 +666,13 @@
         p.passed = true;
         score++;
         scoreEl.textContent = String(score);
+
+        if(score === SCARE_AT && !scareTriggered){
+          scareTriggered = true;
+          triggerJumpscare();
+          return; // skip compliment this round, jumpscare takes over
+        }
+
         showCompliment(nextCompliment());
       }
 
